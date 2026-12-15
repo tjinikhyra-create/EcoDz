@@ -1,0 +1,62 @@
+name: Build EcoDz APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Extract project
+        run: |
+          mv icon.png /tmp/icon.png
+          unzip -q EcoDz-APK-ready.zip -d extracted
+          cp -a extracted/. .
+
+      - name: Install dependencies
+        run: |
+          npm install --legacy-peer-deps
+          npm install @capacitor/android@^7.4.3 --legacy-peer-deps
+          npm install -D @capacitor/assets --legacy-peer-deps
+
+      - name: Build app
+        run: npm run build
+
+      - name: Prepare Android
+        run: |
+          rm -f capacitor.config.ts
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.ecodz.app",
+            "appName": "EcoDz",
+            "webDir": "dist"
+          }
+          EOF
+          npx cap add android
+          mkdir -p assets
+          cp /tmp/icon.png assets/icon-only.png
+          cp /tmp/icon.png assets/icon-foreground.png
+          node -e "require('sharp')({create:{width:1024,height:1024,channels:3,background:'#2E7D32'}}).png().toFile('assets/icon-background.png')"
+          sleep 2
+          npx capacitor-assets generate --android --iconBackgroundColor '#2E7D32'
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EcoDz-APK
+          path: android/app/build/outputs/apk/debug/*.apk
